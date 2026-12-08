@@ -4,7 +4,7 @@
 
 VideoDuplicates is a local Windows 10/11 desktop application for cleaning up video collections. It can identify differently encoded or resized copies of the same video and tolerate some missing or extra footage at the beginning or end.
 
-**Current version:** 0.7 – Performance Edition
+**Current version:** 0.6 – International Edition
 
 ![VideoDuplicates 0.6 showing a matching video pair](docs/screenshot.png)
 
@@ -15,7 +15,7 @@ VideoDuplicates is a local Windows 10/11 desktop application for cleaning up vid
 - Content-based matching using perceptual hashes of sampled video frames.
 - Comparison across different file names, containers, resolutions, bitrates and encodings.
 - Offset-aware matching for videos with shorter or longer intros and outros.
-- Four scan modes: Ultra Turbo, Turbo, Fast and Accurate.
+- Three scan modes: Fast, Turbo and Accurate.
 - FFmpeg hardware decoding options for AMD (D3D11VA), NVIDIA (CUDA/NVDEC), automatic selection and CPU-only operation, with CPU fallback.
 - Local SQLite fingerprint cache, progress reporting and cancellation.
 - Duplicate pairs with resolution, file size, duration, average total bitrate, similarity and paths.
@@ -74,9 +74,8 @@ The application requires confirmation before moving files and checks whether the
 
 | Mode | Sample interval | Use case |
 | --- | ---: | --- |
-| Ultra Turbo (default) | Up to 96 sparse seeks, then 6-second verification | Approximate candidate search |
 | Turbo | 6 seconds | Initial scan of a large collection |
-| Fast | 3 seconds | Balance of sampling density and speed |
+| Fast (default) | 3 seconds | Balance of sampling density and speed |
 | Accurate | 1 second | More detailed comparison |
 
 The default FFmpeg path reads video sequentially. The alternative seek mode uses OpenCV to jump to sample timestamps and does not use GPU acceleration. Actual speed depends on storage, codecs, duration and hardware. Sequential decoding still processes intervening frames; a longer sample interval does not necessarily reduce decoding time proportionally.
@@ -94,7 +93,7 @@ If a GPU attempt fails, the program retries with the CPU. The status shows the d
 
 ## Cache and privacy
 
-Version 0.7 stores its data in:
+Version 0.6 currently stores its data in:
 
 ~~~text
 %LOCALAPPDATA%\VideoDuplicates\
@@ -106,7 +105,7 @@ Version 0.7 stores its data in:
 
 The cache stores paths, sizes, modification times, video metadata and visual fingerprints, not full video frames. Unchanged files with the same path and sampling mode reuse their fingerprints. Pair comparisons are recalculated. Sampling modes use separate databases.
 
-**Upgrading from V0.3–V0.5:** those versions used the directory VideoDuplikate rather than VideoDuplicates. Close the app and back up your existing databases. If a corresponding cache file does not yet exist in the new directory, you can copy the matching cache_v3_*.sqlite file into it to reuse existing fingerprints. Do not overwrite an existing cache without backing it up. Version 0.7 reads compatible caches from both directories and can subsample finer grids. Sparse fingerprints are stored separately in a table in the six-second database.
+**Upgrading from V0.3–V0.5:** those versions used the directory VideoDuplikate rather than VideoDuplicates. Close the app and back up your existing databases. If a corresponding cache file does not yet exist in the new directory, you can copy the matching cache_v3_*.sqlite file into it to reuse existing fingerprints. Do not overwrite an existing cache without backing it up. Version 0.6 does not migrate the old directory automatically.
 
 ## How matching works
 
@@ -123,7 +122,7 @@ The alignment requires at least three usable matching samples and at least 70% t
 - Unsupported codecs and access or decoding errors do not prove corruption.
 - Resolution and bitrate do not necessarily reflect actual visual quality.
 - Large collections still require pairwise comparisons and may take substantial time on the first scan.
-- Ultra Turbo uses sparse OpenCV seeks and an approximate hash index, then verifies candidates using the existing dense matcher. It can miss duplicates, especially short or heavily trimmed clips, and does not guarantee detection of damaged sections. GPU decoding applies to dense verification, not the sparse pass. Keyframe-only decoding and GPU scaling are not implemented. Full modes retain all-pairs matching.
+- No automatic two-stage scan or keyframe-only indexing is implemented.
 
 ## Development and testing
 
@@ -139,7 +138,7 @@ Run the localization regression test in a graphical environment:
 .venv\Scripts\python.exe test_localization.py
 ~~~
 
-Version 0.6 localization tests passed in a Linux virtual display. Version 0.7 requires fresh regression and hardware performance testing. Actual Windows hardware acceleration, Recycle Bin behavior and executable packaging still require Windows testing.
+The localization test and Python syntax checks passed in a Linux virtual display. Actual Windows hardware acceleration, Recycle Bin behavior and executable packaging still require Windows testing.
 
 ## License
 
