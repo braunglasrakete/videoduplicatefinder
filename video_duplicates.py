@@ -9,6 +9,7 @@ import re, time
 import numpy as np
 from send2trash import send2trash
 from translations import LANGUAGES, TABLE, tr, error_text
+from fast_engine import sparse_fingerprint, from_dense, load_dense, candidates
 
 def settings_path():
     return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "VideoDuplicates" / "settings.json"
@@ -141,10 +142,10 @@ def compare(a,b,threshold,index=None,stop=None,step=STEP,prepared_a=None):
 
 class App:
     def __init__(self,root):
-        self.root=root; self.lang=load_language(); self.localized=[]; self.match_labels={}; self.error_labels={}; self.status_message=("Ready", {}); root.title('VideoDuplicates V0.6 – Content comparison'); root.geometry('1300x740'); self.q=queue.Queue(); self.stop=threading.Event(); self.paths={}; self.snapshots={}; self.running=False; self.error_paths={}; self.error_count=0
+        self.root=root; self.lang=load_language(); self.localized=[]; self.match_labels={}; self.error_labels={}; self.status_message=("Ready", {}); root.title('VideoDuplicates V0.7 – Content comparison'); root.geometry('1300x740'); self.q=queue.Queue(); self.stop=threading.Event(); self.paths={}; self.snapshots={}; self.running=False; self.error_paths={}; self.error_count=0
         top=ttk.Frame(root,padding=10); top.pack(fill='x'); self.folder=tk.StringVar(); ttk.Entry(top,textvariable=self.folder).pack(side='left',fill='x',expand=True); self.widget(ttk.Button,top,text='Choose folder',command=self.choose).pack(side='left'); self.start=self.widget(ttk.Button,top,text='Start scan',command=self.scan); self.start.pack(side='left'); self.widget(ttk.Button,top,text='Cancel',command=self.stop.set).pack(side='left')
         opts=ttk.Frame(root,padding=8); opts.pack(fill='x'); self.rec=tk.BooleanVar(value=True); self.widget(ttk.Checkbutton,opts,text='Include subfolders',variable=self.rec).pack(side='left'); self.threshold=tk.StringVar(value='80'); self.widget(ttk.Label,opts,text='Minimum similarity (%)').pack(side='left'); ttk.Spinbox(opts,from_=60,to=100,textvariable=self.threshold,width=5).pack(side='left')
-        self.mode=tk.StringVar(); self.mode_keys=('Fast (3 s)','Turbo (6 s)','Accurate (1 s)'); self.mode_box=ttk.Combobox(opts,textvariable=self.mode,state='readonly',width=18); self.mode_box.pack(side='left',padx=8)
+        self.mode=tk.StringVar(); self.mode_keys=('Ultra Turbo','Turbo (6 s)','Fast (3 s)','Accurate (1 s)'); self.mode_box=ttk.Combobox(opts,textvariable=self.mode,state='readonly',width=18); self.mode_box.pack(side='left',padx=8)
         self.gpu=tk.StringVar(); self.gpu_box=ttk.Combobox(opts,textvariable=self.gpu,state='readonly',width=19); self.gpu_box.pack(side='left')
         self.seek=tk.BooleanVar(value=False); self.widget(ttk.Checkbutton,opts,text='Alternative: seek mode',variable=self.seek).pack(side='left')
         self.status=tk.StringVar(value='Ready'); self.widget(ttk.Label,root,textvariable=self.status).pack(fill='x',padx=10); self.progress=ttk.Progressbar(root); self.progress.pack(fill='x',padx=10,pady=5)
@@ -175,7 +176,7 @@ class App:
         except OSError: pass
     def refresh_language(self):
         mi=max(0,self.mode_box.current());gi=max(0,self.gpu_box.current())
-        self.root.title(self.t('VideoDuplicates V0.6 – Content comparison'))
+        self.root.title(self.t('VideoDuplicates V0.7 – Content comparison'))
         for w,key in self.localized:w.configure(text=self.t(key))
         self.mode_box.configure(values=[self.t(k) for k in self.mode_keys]);self.mode_box.current(mi)
         self.gpu_box.configure(values=[self.t(k) for k in GPU_MODES]);self.gpu_box.current(gi)
@@ -197,41 +198,87 @@ class App:
         if not self.folder.get() or not p.is_dir():messagebox.showerror(self.t('Folder'),self.t('Please choose a valid folder.'));return
         try: threshold=int(self.threshold.get())/100; assert .6<=threshold<=1
         except: messagebox.showerror(self.t('Value'),self.t('Enter a value from 60 to 100.'));return
-        self.tree.delete(*self.tree.get_children());self.errtree.delete(*self.errtree.get_children());self.error_paths.clear();self.match_labels.clear();self.error_labels.clear();self.error_count=0;self.refresh_error_tab();self.paths.clear();self.snapshots.clear();self.stop.clear();self.running=True;self.start.config(state='disabled'); threading.Thread(target=self.worker,args=(p,self.rec.get(),threshold, (3,6,1)[self.mode_box.current()],GPU_MODES[self.gpu_box.current()],self.seek.get()),daemon=True).start()
+        self.tree.delete(*self.tree.get_children());self.errtree.delete(*self.errtree.get_children());self.error_paths.clear();self.match_labels.clear();self.error_labels.clear();self.error_count=0;self.refresh_error_tab();self.paths.clear();self.snapshots.clear();self.stop.clear();self.running=True;self.start.config(state='disabled'); threading.Thread(target=self.worker,args=(p,self.rec.get(),threshold, (0,6,3,1)[self.mode_box.current()],GPU_MODES[self.gpu_box.current()],self.seek.get()),daemon=True).start()
     def worker(self,p,rec,threshold,step,gpu,seek=False):
         errors=[]; count=0; db=None; cached=0; failures=0; started=time.monotonic()
+        ultra=step==0; step=6 if ultra else step
         try:
-            cache=Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'VideoDuplicates';cache.mkdir(exist_ok=True);db=sqlite3.connect(cache/f'cache_v3_{step}.sqlite');db.execute('create table if not exists fp (path text primary key, size integer, mtime integer, data text)')
-            files=[f for f in (p.rglob('*') if rec else p.glob('*')) if f.is_file() and f.suffix.lower() in EXT]; data=[]
+            cache=settings_path().parent;cache.mkdir(parents=True,exist_ok=True)
+            db=sqlite3.connect(cache/f'cache_v3_{step}.sqlite')
+            db.execute('create table if not exists fp (path text primary key, size integer, mtime integer, data text)')
+            db.execute('create table if not exists sparse_v7 (path text primary key, size integer, mtime integer, data text)')
+            files=[f for f in (p.rglob('*') if rec else p.glob('*')) if f.is_file() and f.suffix.lower() in EXT]
+            data=[]; dense={}; stats={}
+            def progress(i,name):
+                self.q.put(('progress',i,len(files),('Fingerprint {i}/{total} (Cache: {cached}): {name}',dict(i=i+1,total=len(files),cached=cached,name=name))))
+            def detail(key,st):
+                fp=load_dense(cache,key,st,step)
+                if fp is None:
+                    fp=fingerprint(Path(key),self.stop,step) if seek else ffmpeg_fingerprint(Path(key),self.stop,step,gpu)
+                if not fp[3] or not any(x is not None for x in fp[3]):
+                    raise ValueError("No usable image fingerprints (e.g. black video; not necessarily damaged)")
+                now=Path(key).stat()
+                if (now.st_size,now.st_mtime_ns)!=(st.st_size,st.st_mtime_ns):raise ValueError("File changed during scan")
+                db.execute('insert or replace into fp values (?,?,?,?)',(key,st.st_size,st.st_mtime_ns,json.dumps(fp)));db.commit()
+                return fp
+            def record_error(key,st,e):
+                nonlocal failures
+                failures+=1
+                eligible=isinstance(e,VideoError) and str(e).startswith(('No video stream found','File unreadable / possibly damaged'))
+                if eligible and st is not None:self.snapshots[key]=(st.st_size,st.st_mtime_ns)
+                self.q.put(('error_file',key,None if st is None else st.st_size,str(e),eligible and st is not None))
             for i,f in enumerate(files):
                 if self.stop.is_set():break
-                self.q.put(('progress',i,len(files),('Fingerprint {i}/{total} (Cache: {cached}): {name}',dict(i=i+1,total=len(files),cached=cached,name=f.name))))
-                s=None;key=str(f.absolute())
+                progress(i,f.name); st=None;key=str(f.absolute())
                 try:
-                    s=f.stat(); key=str(f.resolve()); row=db.execute('select data from fp where path=? and size=? and mtime=?',(key,s.st_size,s.st_mtime_ns)).fetchone(); fp=json.loads(row[0]) if row else (fingerprint(f,self.stop,step) if seek else ffmpeg_fingerprint(f,self.stop,step,gpu,lambda hw:self.q.put(('progress',i,len(files),('Fingerprint {i}/{total} (Cache: {cached}, decoder: {hw}): {name}',dict(i=i+1,total=len(files),cached=cached,hw=hw,name=f.name))))))
-                    if row:cached+=1
-                    if not fp[3] or not any(x is not None for x in fp[3]):
-                        raise ValueError("No usable image fingerprints (e.g. black video; not necessarily damaged)")
-                    if (f.stat().st_size,f.stat().st_mtime_ns)!=(s.st_size,s.st_mtime_ns):raise ValueError("File changed during scan")
-                    if not row:db.execute('insert or replace into fp values (?,?,?,?)',(key,s.st_size,s.st_mtime_ns,json.dumps(fp)));db.commit()
-                    data.append((key,s.st_size,fp)); self.snapshots[key]=(s.st_size,s.st_mtime_ns)
+                    st=f.stat();key=str(f.resolve())
+                    fp=load_dense(cache,key,st,step)
+                    if fp is not None:
+                        cached+=1;dense[key]=fp
+                    if ultra:
+                        if fp is not None: coarse=from_dense(fp,step)
+                        else:
+                            row=db.execute('select data from sparse_v7 where path=? and size=? and mtime=?',(key,st.st_size,st.st_mtime_ns)).fetchone()
+                            if row:coarse=json.loads(row[0]);cached+=1
+                            else:
+                                try:coarse=sparse_fingerprint(f,self.stop,step)
+                                except ValueError:
+                                    fp=detail(key,st);dense[key]=fp;coarse=from_dense(fp,step)
+                                # Sparse failure is not proof of corruption.
+                                if len(coarse[3])<3:
+                                    fp=detail(key,st);dense[key]=fp;coarse=from_dense(fp,step)
+                                db.execute('insert or replace into sparse_v7 values (?,?,?,?)',(key,st.st_size,st.st_mtime_ns,json.dumps(coarse)));db.commit()
+                    else:
+                        if fp is None:fp=detail(key,st)
+                        dense[key]=fp;coarse=from_dense(fp,step)
+                    now=f.stat()
+                    if (now.st_size,now.st_mtime_ns)!=(st.st_size,st.st_mtime_ns):raise ValueError("File changed during scan")
+                    if not coarse[3]:raise ValueError("No usable image fingerprints (e.g. black video; not necessarily damaged)")
+                    data.append((key,st.st_size,coarse));stats[key]=st;self.snapshots[key]=(st.st_size,st.st_mtime_ns)
                 except InterruptedError:break
-                except Exception as e:
-                    failures+=1
-                    size=s.st_size if s is not None else None
-                    eligible=isinstance(e,VideoError) or (seek and str(e)=='No readable video stream')
-                    if eligible and s is not None:
-                        self.snapshots[key]=(s.st_size,s.st_mtime_ns)
-                    self.q.put(('error_file',key,size,str(e),eligible and s is not None))
-            total=len(data)*(len(data)-1)//2; done=0
-            indexes=[prepare(v[2][3]) for v in data]
-            for i,a in enumerate(data):
+                except Exception as e:record_error(key,st,e)
+            if self.stop.is_set():return
+            if ultra:
+                pairs=candidates(data,self.stop)
+            else:
+                pairs=[(i,j) for i in range(len(data)) for j in range(i+1,len(data))]
+            total=len(pairs); bad=set(); indexes={}
+            for done,(i,j) in enumerate(pairs,1):
                 if self.stop.is_set():break
-                for j,b in enumerate(data[i+1:],i+1):
-                    if self.stop.is_set():break
-                    hit=compare(a[2][3],b[2][3],threshold,indexes[j],self.stop,step,indexes[i]);done+=1
-                    if hit:count+=1;self.q.put(('hit',a,b,hit))
-                    if done%20==0 or done==total:self.q.put(('progress',done,total,('Comparisons {done}/{total}',dict(done=done,total=total))))
+                self.q.put(('progress',done,total,('Comparisons {done}/{total}',dict(done=done,total=total))))
+                a,b=data[i],data[j]
+                if a[0] in bad or b[0] in bad:continue
+                for key in (a[0],b[0]):
+                    if key not in dense:
+                        try:dense[key]=detail(key,stats[key])
+                        except InterruptedError:return
+                        except Exception as e:bad.add(key);record_error(key,stats[key],e)
+                    if key in dense and key not in indexes:indexes[key]=prepare(dense[key][3])
+                if a[0] in bad or b[0] in bad:continue
+                af,bf=dense[a[0]],dense[b[0]]
+                hit=compare(af[3],bf[3],threshold,indexes[b[0]],self.stop,step,indexes[a[0]])
+                if hit:
+                    count+=1;self.q.put(('hit',(a[0],a[1],af),(b[0],b[1],bf),hit))
         except Exception as e:errors.append(str(e))
         finally:
             if db:db.close()

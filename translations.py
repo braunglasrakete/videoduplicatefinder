@@ -2,13 +2,14 @@
 LANGUAGES = {'en':'English','de':'Deutsch','es':'Español','it':'Italiano','fr':'Français','zh':'简体中文','ja':'日本語'}
 # English | German | Spanish | Italian | French | Chinese | Japanese
 ROWS = '''
-VideoDuplicates V0.6 – Content comparison|VideoDuplicates V0.6 – Inhaltsvergleich|VideoDuplicates V0.6 – Comparación de contenido|VideoDuplicates V0.6 – Confronto dei contenuti|VideoDuplicates V0.6 – Comparaison du contenu|VideoDuplicates V0.6 – 内容比较|VideoDuplicates V0.6 – 内容比較
+VideoDuplicates V0.7 – Content comparison|VideoDuplicates V0.7 – Inhaltsvergleich|VideoDuplicates V0.7 – Comparación de contenido|VideoDuplicates V0.7 – Confronto dei contenuti|VideoDuplicates V0.7 – Comparaison du contenu|VideoDuplicates V0.7 – 内容比较|VideoDuplicates V0.7 – 内容比較
 Language|Sprache|Idioma|Lingua|Langue|语言|言語
 Choose folder|Ordner wählen|Elegir carpeta|Scegli cartella|Choisir un dossier|选择文件夹|フォルダーを選択
 Start scan|Scan starten|Iniciar análisis|Avvia scansione|Lancer l’analyse|开始扫描|スキャン開始
 Cancel|Abbrechen|Cancelar|Annulla|Annuler|取消|キャンセル
 Include subfolders|Unterordner|Incluir subcarpetas|Includi sottocartelle|Inclure les sous-dossiers|包含子文件夹|サブフォルダーを含む
 Minimum similarity (%)|Mindestübereinstimmung (%)|Similitud mínima (%)|Somiglianza minima (%)|Similarité minimale (%)|最低相似度 (%)|最小類似度 (%)
+Ultra Turbo|Ultra-Turbo|Ultra rápido|Ultra rapido|Ultra rapide|超极速|超高速
 Fast (3 s)|Schnell (3 s)|Rápido (3 s)|Veloce (3 s)|Rapide (3 s)|快速 (3 秒)|高速 (3 秒)
 Turbo (6 s)|Turbo (6 s)|Turbo (6 s)|Turbo (6 s)|Turbo (6 s)|极速 (6 秒)|ターボ (6 秒)
 Accurate (1 s)|Genau (1 s)|Preciso (1 s)|Preciso (1 s)|Précis (1 s)|精确 (1 秒)|高精度 (1 秒)
